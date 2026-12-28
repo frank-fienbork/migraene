@@ -57,14 +57,14 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 <section class="card">
 <h2>Auswertung</h2>
 <div id="stats"></div>
-<div class="row" style="margin-top:12px"><button id="exp">Daten sichern</button><label class="btn">Sicherung laden<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+<div class="row" style="margin-top:12px"><button id="exp">Daten sichern</button><label class="btn">Sicherung laden<input type="file" id="imp" accept=".json,.txt,application/json,text/plain" hidden></label></div>
 <p class="mut" id="store"></p>
 <p class="mut">Ein Tagebuch, keine Diagnose. Plötzlicher, ungewohnt heftiger Kopfschmerz, Lähmungen oder Sprachstörungen: sofort 112.</p>
 </section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const SYM=['Müdigkeit','Frösteln','Matschigkeit','Schwummrigkeit','Kopfschmerzen stechend','Kopfschmerzen dumpf','Nervenschmerzen Gesicht','Nervenschmerzen Mundraum','Tinnitus schlimmer','Übelkeit','Häufiger Harndrang','Häufiger Stuhldrang','Schlimmer nach Bewegung'];
+const SYM=['Müdigkeit','Frösteln','Matschigkeit','Schwummrigkeit','Kopfschmerzen stechend','Kopfschmerzen dumpf','Schmerzen hinterm Auge','Nervenschmerzen Gesicht','Nervenschmerzen Mundraum','Tinnitus schlimmer','Übelkeit','Häufiger Harndrang','Häufiger Stuhldrang','Schlimmer nach Bewegung'];
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
 let entries={},weather={},sel=iso(new Date()),view=new Date(),col=null,dl=null,ready=false,dirty=false;
@@ -138,7 +138,11 @@ $('del').onclick=async()=>{if(Date.now()-armed>4000){armed=Date.now();$('status'
  try{await put(sel,null);armed=0;render()}catch{$('status').textContent='Löschen fehlgeschlagen'}};
 
 $('exp').onclick=async()=>{const data=JSON.stringify({entries},null,1),name='migraene-sicherung-'+iso(new Date())+'.json';
- try{if(dl){await dl.save({filename:name,data})}else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click()}}catch{$('store').textContent='Sicherung nicht erstellt.'}};
+ try{let file=new File([data],name,{type:'application/json'});
+  if(!navigator.canShare?.({files:[file]}))file=new File([data],name.replace('.json','.txt'),{type:'text/plain'});
+  if(dl){await dl.save({filename:name,data})}
+  else if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});$('store').textContent='Sicherung weitergegeben.'}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click()}}catch(err){if(err?.name!=='AbortError')$('store').textContent='Sicherung nicht erstellt.'}};
 $('imp').onchange=async ev=>{const f=ev.target.files[0];if(!f||!ready)return;
  try{const d=JSON.parse(await f.text()).entries;let n=0;
   for(const [k,v] of Object.entries(d)){if(!/^\d{4}-\d\d-\d\d$/.test(k)||entries[k]||typeof v?.pain!=='number')continue;await put(k,v);n++}
