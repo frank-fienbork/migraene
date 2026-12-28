@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="de"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Migränekalender</title>
+<meta name="claude:search" content="Ein Migränetagebuch mit Monatskalender. Pro Tag lassen sich Symptome mit je eigenem Regler und eine Notiz eintragen; Wetterdaten wie Luftdruckabfall werden markiert, wo die Umgebung sie laden darf.">
+<style>
+:root{--bg:#f5f4f1;--card:#fff;--ink:#1d2430;--mut:#667085;--line:#e2e0da;--acc:#3f5bd9;--l1:#f6d77a;--l2:#ef9b4b;--l3:#cf4a3c}
+@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e9ebf0;--mut:#9aa3b2;--line:#2c3340;--acc:#8ea2ff;--l1:#8a7327;--l2:#a9601f;--l3:#a5362b}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 14px 48px}
+h1{font-size:1.35rem;margin:4px 0 12px}h2{font-size:1rem;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+button,input,textarea{font:inherit;color:inherit}
+button,.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:40px}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+input[type=text],input[type=search],input[type=number],textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}
+.wd{text-align:center;color:var(--mut);font-size:.75rem}
+.day{aspect-ratio:1;padding:2px;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:.9rem}
+.day small{font-size:.65rem;line-height:1;height:11px}
+.day.i1{background:var(--l1)}.day.i2{background:var(--l2)}.day.i3{background:var(--l3);color:#fff}
+.day.ok{border-color:var(--mut)}.day.today{font-weight:800}.day.sel{outline:3px solid var(--acc)}
+.sl{display:block;margin-top:10px;font-size:.92rem}.sl span{display:flex;justify-content:space-between;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{border-radius:999px;font-size:.9rem;padding:6px 11px}
+[aria-pressed=true]{background:var(--acc)!important;border-color:var(--acc)!important;color:var(--bg)}
+label.t{display:block;margin:14px 0 6px;font-weight:600;font-size:.9rem}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.mut{color:var(--mut);font-size:.85rem}
+</style></head><body><main>
+<h1>Migränekalender</h1>
+
+<section class="card">
+<div class="row between"><button id="prev" aria-label="Voriger Monat">‹</button><h2 id="month" style="margin:0"></h2><button id="next" aria-label="Nächster Monat">›</button></div>
+<div class="grid" id="cal"></div>
+<p class="mut">Farbe = höchster Reglerwert (gelb 1–3, orange 4–6, rot 7–10). ▼ Druckabfall · ↕ Temperatursprung · ⚡ Gewitter · ≋ Sturm</p>
+</section>
+
+<section class="card">
+<h2 id="dtitle"></h2>
+<p id="dweather" class="mut"></p>
+<div class="chips"><button id="free" aria-pressed="false">Beschwerdefrei</button></div>
+<div id="sym" style="margin-top:6px"></div>
+<label class="t" for="note">Notiz</label><textarea id="note" rows="2"></textarea>
+<div class="row" style="margin-top:12px"><button class="pri" id="save">Speichern</button><button id="del">Eintrag löschen</button><span id="status" class="mut" role="status"></span></div>
+</section>
+
+<section class="card">
+<h2>Wetter am Ort</h2>
+<p id="wstate" class="mut">Noch kein Ort gewählt.</p>
+<div class="row"><input type="search" id="q" placeholder="Ort oder PLZ" style="flex:1;min-width:140px"><button id="find">Suchen</button><button id="gps">Standort nutzen</button></div>
+<div class="chips" id="hits" style="margin-top:8px"></div>
+<p class="mut">Daten: <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo.com</a></p>
+</section>
+
+<section class="card">
+<h2>Auswertung</h2>
+<div id="stats"></div>
+<div class="row" style="margin-top:12px"><button id="exp">Daten sichern</button><label class="btn">Sicherung laden<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+<p class="mut" id="store"></p>
+<p class="mut">Ein Tagebuch, keine Diagnose. Plötzlicher, ungewohnt heftiger Kopfschmerz, Lähmungen oder Sprachstörungen: sofort 112.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const SYM=['Müdigkeit','Frösteln','Matschigkeit','Schwummrigkeit','Kopfschmerzen stechend','Kopfschmerzen dumpf','Nervenschmerzen Gesicht','Nervenschmerzen Mundraum','Tinnitus schlimmer','Übelkeit','Häufiger Harndrang','Häufiger Stuhldrang','Schlimmer nach Bewegung'];
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+let entries={},weather={},sel=iso(new Date()),view=new Date(),col=null,dl=null,ready=false,dirty=false;
+view.setDate(1);
+
+const sliders={};
+for(const name of SYM){const l=document.createElement('label');l.className='sl';const h=document.createElement('span'),t=document.createElement('b'),v=document.createElement('output'),i=document.createElement('input');
+ t.textContent=name;t.style.fontWeight='500';v.textContent='0';h.append(t,v);i.type='range';i.min=0;i.max=10;i.value=0;i.setAttribute('aria-label',name);
+ i.oninput=()=>{v.textContent=i.value;$('free').setAttribute('aria-pressed','false');dirty=true};l.append(h,i);$('sym').append(l);sliders[name]={i,v}}
+const setSlider=(n,x)=>{sliders[n].i.value=x;sliders[n].v.textContent=x};
+
+function flags(day){const w=weather[day];if(!w)return[];const p=new Date(day+'T12:00');p.setDate(p.getDate()-1);const y=weather[iso(p)],f=[];
+ if(y&&y.p!=null&&w.p!=null&&w.p-y.p<=-5)f.push(['▼','Druckabfall '+Math.round(y.p-w.p)+' hPa']);
+ if(y&&y.max!=null&&w.max!=null&&Math.abs(w.max-y.max)>=7)f.push(['↕','Temperatursprung '+Math.round(w.max-y.max)+' °C']);
+ if(w.code>=95)f.push(['⚡','Gewitter']);
+ if(w.gust>=62)f.push(['≋','Sturmböen '+Math.round(w.gust)+' km/h']);
+ return f}
+
+function calendar(){
+ $('month').textContent=view.toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+ const c=$('cal');c.textContent='';
+ for(const d of ['Mo','Di','Mi','Do','Fr','Sa','So']){const s=document.createElement('div');s.className='wd';s.textContent=d;c.append(s)}
+ for(let i=0;i<(view.getDay()+6)%7;i++)c.append(document.createElement('span'));
+ const n=new Date(view.getFullYear(),view.getMonth()+1,0).getDate();
+ for(let i=1;i<=n;i++){const day=iso(new Date(view.getFullYear(),view.getMonth(),i)),e=entries[day],b=document.createElement('button');
+  b.className='day'+(e?(e.pain>=7?' i3':e.pain>=4?' i2':e.pain>=1?' i1':' ok'):'')+(day===sel?' sel':'')+(day===iso(new Date())?' today':'');
+  const s=document.createElement('small');s.textContent=flags(day).map(f=>f[0]).join('');
+  b.append(String(i),s);b.setAttribute('aria-label',day+(e?', höchster Wert '+e.pain:'')+' '+flags(day).map(f=>f[1]).join(', '));
+  b.onclick=()=>{sel=day;dirty=false;render()};c.append(b)}
+}
+function weatherLine(){const w=weather[sel],f=flags(sel);
+ $('dweather').textContent=w?`Wetter: ${Math.round(w.min)} bis ${Math.round(w.max)} °C, ${w.p?Math.round(w.p)+' hPa':''}${f.length?' · '+f.map(x=>x[1]).join(', '):''}${sel>iso(new Date())?' (Vorhersage)':''}`:''}
+function form(){
+ const e=entries[sel]||{};
+ $('dtitle').textContent=new Date(sel+'T12:00').toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+ for(const n of SYM)setSlider(n,(e.sym&&e.sym[n])||0);$('note').value=e.note||'';
+ $('free').setAttribute('aria-pressed',!!entries[sel]&&e.pain===0);
+ $('del').hidden=!entries[sel];$('status').textContent=''}
+function stats(){
+ const m=iso(view).slice(0,7),list=Object.entries(entries).filter(([d])=>d.startsWith(m)).map(x=>x[1]);
+ const att=list.filter(e=>e.pain>0);
+ const lines=[`${$('month').textContent}: Tage mit Beschwerden: ${att.length}`];
+ if(att.length)lines.push('Mittlerer Höchstwert: '+(att.reduce((a,e)=>a+e.pain,0)/att.length).toFixed(1).replace('.',','));
+const count={};att.forEach(e=>Object.entries(e.sym||{}).forEach(([n,v])=>{if(v>0&&SYM.includes(n))count[n]=(count[n]||0)+1}));
+ const top=Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,3);
+ if(top.length)lines.push('Häufigste Symptome: '+top.map(([t,n])=>`${t} (${n}×)`).join(', '));
+ const g={w:[0,0],o:[0,0]};
+ for(const [d,e] of Object.entries(entries)){if(!weather[d]||d>iso(new Date()))continue;const k=flags(d).length?'w':'o';g[k][1]++;if(e.pain>0)g[k][0]++}
+ if(g.w[1]>=5&&g.o[1]>=5)lines.push(`Alle Einträge mit Wetterdaten: Beschwerden an ${g.w[0]} von ${g.w[1]} Tagen mit Wetterereignis, an ${g.o[0]} von ${g.o[1]} Tagen ohne. Das zeigt ein Muster, keinen Beweis.`);
+ else lines.push('Wettervergleich erscheint ab je 5 eingetragenen Tagen mit und ohne Wetterereignis.');
+ const s=$('stats');s.textContent='';for(const t of lines){const p=document.createElement('p');p.textContent=t;s.append(p)}}
+function render(keep){calendar();weatherLine();if(!keep)form();stats()}
+
+$('prev').onclick=()=>{view.setMonth(view.getMonth()-1);render(true)};
+$('next').onclick=()=>{view.setMonth(view.getMonth()+1);render(true)};
+$('note').oninput=()=>dirty=true;
+$('free').onclick=()=>{const on=$('free').getAttribute('aria-pressed')!=='true';$('free').setAttribute('aria-pressed',on);dirty=true;if(on)for(const n of SYM)setSlider(n,0)};
+
+async function put(day,e){
+ if(col){e?await col.doc(day).set(e):await col.doc(day).delete()}
+ const next={...entries};e?next[day]=e:delete next[day];
+ if(!col&&!ls.set('mk.entries',next))throw new Error('storage');
+ entries=next}
+$('save').onclick=async()=>{if(!ready)return;
+ const sym={};for(const n of SYM){const v=+sliders[n].i.value;if(v)sym[n]=v}
+ const e={pain:Math.max(0,...Object.values(sym)),sym,note:$('note').value.trim()};
+ if(!e.pain&&$('free').getAttribute('aria-pressed')!=='true'&&!e.note){$('status').textContent='Bitte einen Regler bewegen oder „Beschwerdefrei“ wählen.';return}
+ try{await put(sel,e);dirty=false;render();$('status').textContent='Gespeichert'}catch{$('status').textContent='Speichern fehlgeschlagen'}};
+let armed=0;
+$('del').onclick=async()=>{if(Date.now()-armed>4000){armed=Date.now();$('status').textContent='Zum Löschen noch einmal tippen.';return}
+ try{await put(sel,null);armed=0;render()}catch{$('status').textContent='Löschen fehlgeschlagen'}};
+
+$('exp').onclick=async()=>{const data=JSON.stringify({entries},null,1),name='migraene-sicherung-'+iso(new Date())+'.json';
+ try{if(dl){await dl.save({filename:name,data})}else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click()}}catch{$('store').textContent='Sicherung nicht erstellt.'}};
+$('imp').onchange=async ev=>{const f=ev.target.files[0];if(!f||!ready)return;
+ try{const d=JSON.parse(await f.text()).entries;let n=0;
+  for(const [k,v] of Object.entries(d)){if(!/^\d{4}-\d\d-\d\d$/.test(k)||entries[k]||typeof v?.pain!=='number')continue;await put(k,v);n++}
+  render();$('store').textContent=n+' Einträge ergänzt, vorhandene bleiben unverändert.'}catch{$('store').textContent='Datei konnte nicht gelesen werden.'}ev.target.value=''};
+
+async function loadWeather(loc){
+ $('wstate').textContent='Wetter wird geladen …';
+ try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&hourly=pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_gusts_10m_max&past_days=92&forecast_days=7&timezone=auto`);
+  if(!r.ok)throw 0;const j=await r.json(),press={},out={};
+  j.hourly.time.forEach((t,i)=>{const v=j.hourly.pressure_msl[i];if(v!=null)(press[t.slice(0,10)]??=[]).push(v)});
+  j.daily.time.forEach((d,i)=>{const a=press[d]||[];out[d]={code:j.daily.weather_code[i],max:j.daily.temperature_2m_max[i],min:j.daily.temperature_2m_min[i],gust:j.daily.wind_gusts_10m_max[i],p:a.length?a.reduce((x,y)=>x+y,0)/a.length:null}});
+  weather=out;const soon=[];for(let i=0;i<3;i++){const d=new Date();d.setDate(d.getDate()+i);flags(iso(d)).forEach(f=>soon.push(['Heute','Morgen','Übermorgen'][i]+': '+f[1]))}
+  $('wstate').textContent=loc.name+' · '+(soon.length?soon.join(' · '):'Keine auffälligen Wetterwechsel in den nächsten 3 Tagen.');render(true)
+ }catch{$('wstate').textContent='Wetter nicht abrufbar. In der Vorschau auf claude.ai sind externe Wetterdienste gesperrt; auf eigenem Webspace kann die App sie laden.'}}
+function setLoc(l){ls.set('mk.loc',l);$('hits').textContent='';loadWeather(l)}
+$('find').onclick=async()=>{const q=$('q').value.trim();if(!q)return;$('hits').textContent='';
+ try{const j=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=de&name='+encodeURIComponent(q))).json();
+  if(!j.results){$('wstate').textContent='Kein Ort gefunden.';return}
+  for(const h of j.results){const b=document.createElement('button');b.textContent=[h.name,h.admin1,h.country_code].filter(Boolean).join(', ');b.onclick=()=>setLoc({name:h.name,lat:h.latitude,lon:h.longitude});$('hits').append(b)}
+ }catch{$('wstate').textContent='Ortssuche nicht möglich. In der Vorschau auf claude.ai sind externe Dienste gesperrt.'}};
+$('q').onkeydown=e=>{if(e.key==='Enter')$('find').click()};
+$('gps').onclick=()=>{if(!navigator.geolocation){$('wstate').textContent='Standort nicht verfügbar.';return}
+ navigator.geolocation.getCurrentPosition(p=>setLoc({name:'Aktueller Standort',lat:+p.coords.latitude.toFixed(2),lon:+p.coords.longitude.toFixed(2)}),()=>$('wstate').textContent='Standort nicht freigegeben. Bitte Ort suchen.')};
+
+async function init(){
+ render();$('save').disabled=true;
+ const l=ls.get('mk.loc');if(l)loadWeather(l);
+ if(window.claude?.use){
+  try{dl=await claude.use('downloads');const db=await claude.use('db'),user=await claude.use('user');
+   if(db&&user){const c=db.collection('data/users/'+await user.id());
+    col=c;c.onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());entries=o;ready=true;$('save').disabled=false;render(dirty)},()=>{$('store').textContent='Einträge konnten nicht geladen werden.'});
+    $('store').textContent='Einträge liegen privat in deinem Claude-Konto.';return}}catch{}
+  $('store').textContent='Speicher nicht verfügbar. Bitte angemeldet öffnen.';return}
+ entries=ls.get('mk.entries')||{};ready=true;$('save').disabled=false;$('store').textContent='Einträge liegen nur in diesem Browser. Regelmäßig sichern.';render()}
+init();
+</script></body></html>
